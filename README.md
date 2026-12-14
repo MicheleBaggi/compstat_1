@@ -1,73 +1,56 @@
-# Computational Statistics — Assessing energy estimates for Gaussian processes
+# Monte Carlo estimate of the sup norm of a Gaussian random field
 
-## Assignment description
+Project for the Computational Statistics course at Politecnico di Milano.
 
-Let $\Omega \subset \mathbb{R}^d$ be a bounded domain and let $G$ be a centered Gaussian process defined over $\Omega$ with covariance kernel $K = K(\mathbf{x}, \mathbf{x}')$. Define
+Let $G$ be a centered Gaussian random field on the unit square $\Omega = (0,1)^2$ with covariance kernel $K(x, x')$, and let $\sigma^2 = \max_{x} K(x, x)$. Starting from the Borell–TIS inequality, the assignment gives the bound
 
-$$\sigma^2 := \max_{\mathbf{x} \in \Omega} K(\mathbf{x}, \mathbf{x}).$$
+```math
+\mathbb{E}\,\lVert G \rVert_\infty \le \sqrt{2\pi}\,\sigma .
+```
 
-The **Borell–TIS inequality** states that
+The goal is to estimate $\mathbb{E}\lVert G \rVert_\infty$ numerically, check it against the bound, and reduce the variance of the estimator with a control variate. Two kernels are used:
 
-$$\mathbb{P}\!\left(\|G\|_\infty > z + \mathbb{E}\|G\|_\infty\right) \leq \exp\!\left(-\frac{z^2}{2\sigma^2}\right),$$
+```math
+K_1(x, x') = e^{-15\lVert x - x' \rVert^2}, \qquad K_2(x, x') = e^{-\frac{1}{2}\lVert x - x' \rVert} .
+```
 
-from which one can derive the upper bound
+Both have $\sigma^2 = 1$, so the bound is $\sqrt{2\pi} \approx 2.5066$ in both cases.
 
-$$\mathbb{E}\|G\|_\infty \leq \sqrt{2\pi}\,\sigma.$$
+## What I did
 
-The goal of this exercise is to estimate $\mathbb{E}\|G\|_\infty$ numerically and assess how tight this bound is in practice.
+1. **Discretization.** Structured triangular mesh with 40 intervals per side and P1 finite elements (1681 nodes).
+2. **Karhunen–Loève expansion.** I discretized the covariance operator and solved the generalized eigenvalue problem with the mass matrix $M$, so that the eigenfunctions $\psi_i$ are orthonormal in $L^2(\Omega)$. Only the positive eigenvalues are kept (897 of 1681 for $K_1$).
+3. **Sampling.** $N = 1000$ realizations
+   ```math
+   G = \sum_i \sqrt{\lambda_i}\,\xi_i\,\psi_i, \qquad \xi_i \sim \mathcal{N}(0,1) \text{ i.i.d.},
+   ```
+   and for each one $X = \max |G|$ over the mesh nodes.
+4. **Monte Carlo.** Sample mean of $X$ and a one-sided 99% confidence interval $(-\infty, a]$ from the normal approximation.
+5. **Control variate.** $Q = \int_\Omega |G|^2\,dx = g^\top M g$, whose mean is known exactly: $\mathbb{E}[Q] = \sum_i \lambda_i$. The coefficient $c = \mathrm{Cov}(X,Q)/\mathrm{Var}(Q)$ is estimated on $n_0 = 40$ pilot samples, and the estimate of $\mathbb{E}[X]$ uses the other $n_1 = 960$.
+6. The same steps for the second kernel.
 
-### Setup
+## Results
 
-The domain is the **unit square** $\Omega = (0,1)^2$, discretized with a structured triangular FE mesh of stepsize $h = \sqrt{2}/40$ (40 intervals per edge). The Gaussian process is represented via its **Karhunen–Loève (KKL) expansion**, computed by solving the generalized eigenvalue problem
-
-$$M K \psi_i = \lambda_i M \psi_i,$$
-
-where $M$ is the FE mass matrix and $K_{ij} = k(\|\mathbf{x}_i - \mathbf{x}_j\|)$ is the kernel matrix assembled with quadrature.
-
-### Tasks
-
-**a)** With kernel $K(\mathbf{x}, \mathbf{x}') = e^{-15\|\mathbf{x}-\mathbf{x}'\|^2}$ (so $\sigma^2 = 1$), sample $N = 1000$ independent realizations of $G$ via the KKL expansion and estimate $\mathbb{E}[X]$ where $X = \|G\|_\infty$.
-
-**b)** Build a **one-sided confidence interval** $(-\infty, a]$ at level $\alpha = 99\%$ for the estimate from (a). Verify consistency with the theoretical bound $\sqrt{2\pi}\,\sigma \approx 2.507$.
-
-**c)** Apply **control variates** to reduce estimator variance. The control variate is
-
-$$Q := \int_\Omega |G(\mathbf{x})|^2 \, d\mathbf{x} = \mathbf{g}^\top M \mathbf{g}, \qquad \mathbb{E}[Q] = \sum_{i=1}^{\infty} \lambda_i,$$
-
-estimated on $n_0 = 40$ pilot samples; the remaining $n_1 = N - n_0$ samples are used for the final estimate.
-
-**d)** Repeat (a)–(c) with the slower-decaying kernel $K(\mathbf{x}, \mathbf{x}') = e^{-\frac{1}{2}\|\mathbf{x}-\mathbf{x}'\|}$.
-
-## Results summary
-
-| Kernel | MC estimate | MC CI upper bound | CV estimate | CV CI upper bound | Theoretical bound |
+| Kernel | MC estimate | MC 99% upper limit | CV estimate | CV 99% upper limit | Std reduction |
 |---|---|---|---|---|---|
-| $e^{-15r^2}$ | 2.4947 | 2.5315 | 2.4957 | 2.5200 | 2.5066 |
-| $e^{-0.5r}$  | 1.9315 | 1.9726 | 1.9524 | 1.9790 | 2.5066 |
+| $K_1$ (Gaussian) | 2.4947 | 2.5315 | 2.4957 | 2.5200 | 1.51x |
+| $K_2$ (exponential) | 1.9315 | 1.9726 | 1.9524 | 1.9790 | 1.55x |
 
-Control variates reduced the standard deviation by **~34% (1.51×)** for the Gaussian kernel and **~35% (1.55×)** for the exponential kernel.
+- For $K_1$ the estimate is just below $\sqrt{2\pi} \approx 2.5066$, and the upper limit of the interval is slightly above it, so the result is consistent with the bound.
+- For $K_2$ the expected sup norm is clearly lower, around 1.93–1.95.
+- The control variate reduces the standard deviation of the estimator by about 1.5 times for both kernels.
 
-Both estimates for the Gaussian kernel are **consistent** with the theoretical bound (the CI upper bound is below or near $\sqrt{2\pi}$). The exponential kernel yields a smaller $\mathbb{E}\|G\|_\infty$, well below the bound, reflecting its lower regularity and slower eigenvalue decay.
+## Files
 
-## Structure
+- `gaussian_process_energy_estimates.ipynb`: the whole solution
+- `Assignments - Part 1-2.pdf`: the assignment
 
-```
-compstat1/
-├── gaussian_process_energy_estimates.ipynb  # Main notebook with full solution
-└── Assignments - Part 1-2.pdf  # Original assignment sheet
-```
+## Running it
 
-## Dependencies
-
-The notebook uses:
-
-- [`dlroms`](https://github.com/NicolaRFranco/dlroms) — FEM utilities (FEniCS-based)
-- `numpy`, `scipy`, `matplotlib`
-
-Install with:
+The notebook was run on Google Colab. It needs FEniCS and [`dlroms`](https://github.com/NicolaRFranco/dlroms) for the mesh and the finite element matrices:
 
 ```bash
 pip install --no-deps git+https://github.com/NicolaRFranco/dlroms.git
 ```
 
-> FEniCS must be available in the environment (e.g. via Google Colab or a local FEniCS installation).
+plus `numpy`, `scipy` and `matplotlib`.
